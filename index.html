@@ -77,6 +77,16 @@ ul{padding-left:18px}li{margin:4px 0}
     <div id="lista"></div>
   </section>
 
+  <section id="v-pen" hidden>
+    <div class="bar noprint">
+      <input id="pq" type="search" placeholder="Buscar en los pendientes">
+      <select id="pi" title="Institución"></select>
+      <label id="lpe" hidden style="grid-auto-flow:column;justify-content:start;align-items:center"><input id="pe" type="checkbox" style="width:auto"> Ver papelera</label>
+      <button id="npen" class="p">Registrar pendiente</button>
+    </div>
+    <div id="lpen"></div>
+  </section>
+
   <section id="v-rep" hidden>
     <div class="bar noprint">
       <select id="ri"></select>
@@ -124,6 +134,16 @@ ul{padding-left:18px}li{margin:4px 0}
     </div>
   </form>
 </dialog>
+<dialog id="dp">
+  <form id="fp" method="dialog">
+    <label>Institución<select id="pin" required></select></label>
+    <label>Zona o ubicación exacta<input id="pzo" required maxlength="120" placeholder="Ej.: habitación 305, cisterna 2"></label>
+    <label>Descripción de la falla<textarea id="pde" rows="5" required></textarea></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" id="pcan">Cancelar</button><button class="p">Registrar pendiente</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="da">
   <h2 style="margin-top:0">Cómo usar la página</h2>
   <div id="ha"></div>
@@ -138,7 +158,8 @@ const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s);
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const J=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const S={uid:null,me:null,per:[],ins:[],cer:[],inf:[],cola:J('cola',[])};
+const S={uid:null,me:null,per:[],ins:[],cer:[],inf:[],pen:[],cola:J('cola',[])};
+let PEND=null;
 const nom=id=>S.per.find(p=>p.id===id)?.nombre||'—';
 const inom=id=>S.ins.find(i=>i.id===id)?.nombre||'—';
 const cerrado=f=>S.cer.includes(f.slice(0,7)+'-01');
@@ -147,17 +168,20 @@ const guardaCola=()=>localStorage.setItem('cola',JSON.stringify(S.cola));
 const tipoTxt=t=>t==='averia'?'Avería':'Mantenimiento';
 
 // ---------- Sincronización ----------
-async function upd(r){
+const tb=t=>t==='p'?'pendientes':'informes';
+async function upd(r,t){
   const {id,autor,...c}=r;
-  const {data,error}=await sb.from('informes').update(c).eq('id',id).select('id');
-  return {error:error||(data.length?null:{code:'x',message:'No tienes permiso para editar este informe'})};
+  const {count,error}=await sb.from(tb(t)).update(c,{count:'exact'}).eq('id',id);
+  return {error:error||(count?null:{code:'x',message:'No se pudo aplicar el cambio. Puede que no tengas permiso o que otra persona ya lo hiciera.'})};
 }
 async function sync(){
   if(!navigator.onLine)return;
   while(S.cola.length){
-    const {op,row}=S.cola[0];let e;
-    if(op==='ins'){({error:e}=await sb.from('informes').insert(row));if(e?.code==='23505')({error:e}=await upd(row))}
-    else({error:e}=await upd(row));
+    const {op,row,t}=S.cola[0];let e;
+    if(op==='ins'){
+      ({error:e}=await sb.from(tb(t)).insert(row));
+      if(e?.code==='23505')e=t==='p'?null:(await upd(row)).error;
+    }else e=(await upd(row,t)).error;
     if(e&&!e.code)break;                       // sin red: se reintenta luego
     if(e)alert('No se pudo guardar un cambio: '+e.message);
     S.cola.shift();guardaCola();
@@ -170,12 +194,14 @@ async function cargar(){
       sb.from('profiles').select('*').order('nombre'),
       sb.from('instituciones').select('*').order('nombre'),
       sb.from('meses_cerrados').select('mes'),
-      sb.from('informes').select('*').order('fecha',{ascending:false})]);
+      sb.from('informes').select('*').order('fecha',{ascending:false}),
+      sb.from('pendientes').select('*')]);
     if(rs.some(x=>x.error))throw 0;
-    S.per=rs[0].data;S.ins=rs[1].data;S.cer=rs[2].data.map(x=>x.mes);S.inf=rs[3].data;
-    localStorage.setItem('cache',JSON.stringify({per:S.per,ins:S.ins,cer:S.cer,inf:S.inf}));
+    S.per=rs[0].data;S.ins=rs[1].data;S.cer=rs[2].data.map(x=>x.mes);S.inf=rs[3].data;S.pen=rs[4].data;
+    localStorage.setItem('cache',JSON.stringify({per:S.per,ins:S.ins,cer:S.cer,inf:S.inf,pen:S.pen}));
   }catch{Object.assign(S,J('cache',{}))}
-  for(const {row} of S.cola){const k=S.inf.findIndex(x=>x.id===row.id);k<0?S.inf.unshift(row):S.inf[k]={...S.inf[k],...row}}
+  for(const {row,t,op} of S.cola){const L=t==='p'?S.pen:S.inf,k=L.findIndex(x=>x.id===row.id);
+    if(k>=0)L[k]={...L[k],...row};else if(op==='ins'||t!=='p')L.unshift(row)}
   S.me=S.per.find(p=>p.id===S.uid)||null;
   pintar();
 }
@@ -191,15 +217,16 @@ function guardar(row,nuevo){
 function pintar(){
   const adm=S.me?.es_admin;
   $('#est').textContent=(navigator.onLine?'':'Sin conexión. ')+(S.cola.length?S.cola.length+' cambio(s) por enviar':'');
-  const vistas=[['v-lista','Informes'],...(adm?[['v-rep','Informe mensual'],['v-cfg','Configuración']]:[])];
+  const vistas=[['v-lista','Informes'],['v-pen',`Pendientes (${S.pen.filter(p=>p.estado==='pendiente').length})`],...(adm?[['v-rep','Informe mensual'],['v-cfg','Configuración']]:[])];
   const act=document.querySelector('main section:not([hidden])').id;
   $('#nav').innerHTML=vistas.map(([id,t])=>`<button data-v="${id}" class="${id===act?'on':''}">${t}</button>`).join('');
-  $('#lel').hidden=!adm;
+  $('#lel').hidden=!adm;$('#lpe').hidden=!adm;
   const opt=(a)=>a.map(i=>`<option value="${i.id}">${esc(i.nombre)}</option>`).join('');
   const fi=$('#fi').value;
   $('#fi').innerHTML='<option value="">Todas las instituciones</option>'+opt(S.ins);$('#fi').value=fi;
   $('#ri').innerHTML=opt(S.ins);
-  lista();cfg();
+  const pi=$('#pi').value;$('#pi').innerHTML='<option value="">Todas las instituciones</option>'+opt(S.ins);$('#pi').value=pi;
+  lista();pen();cfg();
 }
 function lista(){
   const q=$('#q').value.toLowerCase(),fi=$('#fi').value,fm=$('#fm').value,ft=$('#ft').value,fe=$('#fe').checked;
@@ -241,14 +268,52 @@ function abrir(r){
 $('#ff').onsubmit=e=>{
   e.preventDefault();
   const id=$('#fid').value,old=S.inf.find(x=>x.id===id);
-  guardar({id:id||crypto.randomUUID(),fecha:$('#ffe').value,institucion_id:$('#fin').value,tipo:$('#fti').value,
+  const nid=id||crypto.randomUUID();
+  guardar({id:nid,fecha:$('#ffe').value,institucion_id:$('#fin').value,tipo:$('#fti').value,
     descripcion:$('#fde').value.trim(),colaboradores:[...$('#fco').selectedOptions].map(o=>o.value),
     autor:old?old.autor:S.me.id,borrado:false},!old);
+  if(PEND)encP('upd',{id:PEND,estado:'atendido',informe_id:nid});
   $('#dlg').close();
 };
 $('#fcan').onclick=()=>$('#dlg').close();
 $('#nuevo').onclick=()=>abrir(null);
 ['q','fi','fm','ft','fe'].forEach(i=>$('#'+i).addEventListener('input',lista));
+
+// ---------- Pendientes ----------
+const hace=f=>{const d=Math.floor((Date.now()-new Date(f))/864e5);return d<1?'hoy':d===1?'hace 1 día':`hace ${d} días`};
+function encP(op,row){
+  const k=S.pen.findIndex(x=>x.id===row.id);
+  k<0?S.pen.unshift(row):S.pen[k]={...S.pen[k],...row};
+  S.cola.push({t:'p',op,row});guardaCola();pintar();
+}
+function pen(){
+  const q=$('#pq').value.toLowerCase(),fi=$('#pi').value,adm=S.me?.es_admin,vp=adm&&$('#pe').checked;
+  const env=new Set(S.cola.map(c=>c.row.id));
+  const rs=S.pen.filter(p=>(vp?p.estado!=='pendiente':p.estado==='pendiente')&&(!fi||p.institucion_id===fi)&&(!q||(p.zona+' '+p.descripcion).toLowerCase().includes(q)))
+    .sort((a,b)=>vp?new Date(b.creado)-new Date(a.creado):new Date(a.creado)-new Date(b.creado));
+  $('#lpen').innerHTML=rs.map(p=>`<article class="c ${p.estado==='pendiente'?'averia':''}">
+    <div class="t"><b>${esc(inom(p.institucion_id))}</b><span>${esc(p.zona)}</span><span>${new Date(p.creado).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})} (${hace(p.creado)})</span>${env.has(p.id)?'<span class="pend">Por enviar</span>':''}${p.estado!=='pendiente'?`<span class="m">${p.estado==='atendido'?'Atendido':'Eliminado'}</span>`:''}</div>
+    <p>${esc(p.descripcion)}</p>
+    <div class="m">Reportó: ${esc(nom(p.autor))}</div>
+    <div class="a">
+      ${p.estado==='pendiente'?`<button data-a="pat" data-id="${p.id}">Reporte atendido</button>${adm||p.autor===S.me?.id?`<button data-a="pel" data-id="${p.id}">Eliminar</button>`:''}`:''}
+      ${p.estado==='eliminado'&&adm?`<button data-a="pre" data-id="${p.id}">Restaurar</button>`:''}
+      ${adm?`<button data-a="hi" data-id="${p.id}">Historial</button>`:''}
+    </div></article>`).join('')||`<p class="vac">${vp?'La papelera está vacía.':'No hay pendientes. Pulsa «Registrar pendiente» para anotar una falla.'}</p>`;
+}
+['pq','pi','pe'].forEach(i=>$('#'+i).addEventListener('input',pen));
+$('#npen').onclick=()=>{
+  $('#pin').innerHTML=S.ins.filter(i=>i.activa).map(i=>`<option value="${i.id}">${esc(i.nombre)}</option>`).join('');
+  $('#pzo').value='';$('#pde').value='';$('#dp').showModal();
+};
+$('#pcan').onclick=()=>$('#dp').close();
+$('#fp').onsubmit=e=>{
+  e.preventDefault();
+  encP('ins',{id:crypto.randomUUID(),institucion_id:$('#pin').value,zona:$('#pzo').value.trim(),descripcion:$('#pde').value.trim(),
+    autor:S.me.id,estado:'pendiente',creado:new Date().toISOString()});
+  $('#dp').close();cargar();
+};
+$('#dlg').addEventListener('close',()=>{PEND=null});
 
 // ---------- Informe mensual ----------
 $('#gen').onclick=()=>{
@@ -283,6 +348,12 @@ document.addEventListener('click',async e=>{
   if(a==='ed')abrir(r);
   else if(a==='el'&&confirm('¿Eliminar este informe? Un administrador podrá restaurarlo.'))guardar({...r,borrado:true},false);
   else if(a==='rs')guardar({...r,borrado:false},false);
+  else if(a==='pat'){
+    const p=S.pen.find(x=>x.id===id);PEND=id;
+    abrir({institucion_id:p.institucion_id,tipo:'averia',descripcion:`${p.zona}: ${p.descripcion}`,colaboradores:[],autor:S.me.id});
+  }
+  else if(a==='pel'&&confirm('¿Eliminar este pendiente? Un administrador podrá restaurarlo.')){encP('upd',{id,estado:'eliminado'});cargar()}
+  else if(a==='pre'){encP('upd',{id,estado:'pendiente'});cargar()}
   else if(a==='hi'){
     const {data,error}=await sb.from('historial').select('*').eq('informe_id',id).order('cuando',{ascending:false});
     $('#hh').innerHTML='<h2 style="margin-top:0">Historial</h2>'+(error?'<p>Necesitas conexión para ver el historial.</p>':
@@ -334,6 +405,10 @@ const AYUDA=`<h3>Informes</h3><ul>
 <li><b>Mes cerrado:</b> no se puede editar. Pide a un administrador que lo reabra.</li>
 <li><b>Buscar:</b> escribe una palabra del trabajo, o filtra por institución, mes y tipo.</li>
 <li><b>Exportar:</b> JSON sirve de copia de seguridad. CSV se abre en Excel.</li></ul>
+<h3>Pendientes</h3><ul>
+<li><b>Registrar pendiente:</b> en la pestaña «Pendientes», elige la institución, escribe la zona exacta y describe la falla. La fecha se pone sola. No se puede editar.</li>
+<li><b>Reporte atendido:</b> abre un informe nuevo con la institución y el texto ya cargados. El pendiente se da por atendido cuando guardas el informe. Si cancelas, sigue pendiente.</li>
+<li><b>Eliminar:</b> solo quien lo reportó. Un administrador puede restaurarlo.</li></ul>
 <h3>Sin cobertura</h3><ul>
 <li>Puedes escribir informes sin señal. Aparecen como «Por enviar» y se envían solos al volver la conexión.</li>
 <li>No cierres sesión mientras haya cambios por enviar.</li>
@@ -347,6 +422,7 @@ const AYUDA_ADM=`<h3>Administradores</h3><ul>
 <li><b>Historial:</b> el botón «Historial» de cada informe muestra quién lo creó, editó o eliminó.</li>
 <li><b>Eliminados:</b> marca «Ver eliminados» para restaurarlos.</li>
 <li><b>Importar copia:</b> en Configuración, con un JSON exportado antes.</li>
+<li><b>Papelera de pendientes:</b> marca «Ver papelera» en Pendientes para ver los eliminados y los atendidos. Solo los eliminados se pueden restaurar.</li>
 <li><b>Copia de seguridad:</b> exporta el JSON una vez al mes y guárdalo.</li></ul>`;
 $('#ayuda').onclick=()=>{$('#ha').innerHTML=AYUDA+(S.me?.es_admin?AYUDA_ADM:'');$('#da').showModal()};
 
