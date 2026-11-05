@@ -137,8 +137,7 @@ ul{padding-left:18px}li{margin:4px 0}
 <dialog id="dp">
   <form id="fp" method="dialog">
     <label>Institución<select id="pin" required></select></label>
-    <label>Zona o ubicación exacta<input id="pzo" required maxlength="120" placeholder="Ej.: habitación 305, cisterna 2"></label>
-    <label>Descripción de la falla<textarea id="pde" rows="5" required></textarea></label>
+    <label>Descripción de la falla<textarea id="pde" rows="5" required placeholder="Indica qué falla y dónde (habitación, cisterna, cuarto técnico…)"></textarea></label>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button type="button" id="pcan">Cancelar</button><button class="p">Registrar pendiente</button>
     </div>
@@ -289,10 +288,10 @@ function encP(op,row){
 function pen(){
   const q=$('#pq').value.toLowerCase(),fi=$('#pi').value,adm=S.me?.es_admin,vp=adm&&$('#pe').checked;
   const env=new Set(S.cola.map(c=>c.row.id));
-  const rs=S.pen.filter(p=>(vp?p.estado!=='pendiente':p.estado==='pendiente')&&(!fi||p.institucion_id===fi)&&(!q||(p.zona+' '+p.descripcion).toLowerCase().includes(q)))
+  const rs=S.pen.filter(p=>(vp?p.estado!=='pendiente':p.estado==='pendiente')&&(!fi||p.institucion_id===fi)&&(!q||p.descripcion.toLowerCase().includes(q)))
     .sort((a,b)=>vp?new Date(b.creado)-new Date(a.creado):new Date(a.creado)-new Date(b.creado));
   $('#lpen').innerHTML=rs.map(p=>`<article class="c ${p.estado==='pendiente'?'averia':''}">
-    <div class="t"><b>${esc(inom(p.institucion_id))}</b><span>${esc(p.zona)}</span><span>${new Date(p.creado).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})} (${hace(p.creado)})</span>${env.has(p.id)?'<span class="pend">Por enviar</span>':''}${p.estado!=='pendiente'?`<span class="m">${p.estado==='atendido'?'Atendido':'Eliminado'}</span>`:''}</div>
+    <div class="t"><b>${esc(inom(p.institucion_id))}</b><span>${new Date(p.creado).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})} (${hace(p.creado)})</span>${env.has(p.id)?'<span class="pend">Por enviar</span>':''}${p.estado!=='pendiente'?`<span class="m">${p.estado==='atendido'?'Atendido':'Eliminado'}</span>`:''}</div>
     <p>${esc(p.descripcion)}</p>
     <div class="m">Reportó: ${esc(nom(p.autor))}</div>
     <div class="a">
@@ -304,12 +303,12 @@ function pen(){
 ['pq','pi','pe'].forEach(i=>$('#'+i).addEventListener('input',pen));
 $('#npen').onclick=()=>{
   $('#pin').innerHTML=S.ins.filter(i=>i.activa).map(i=>`<option value="${i.id}">${esc(i.nombre)}</option>`).join('');
-  $('#pzo').value='';$('#pde').value='';$('#dp').showModal();
+  $('#pde').value='';$('#dp').showModal();
 };
 $('#pcan').onclick=()=>$('#dp').close();
 $('#fp').onsubmit=e=>{
   e.preventDefault();
-  encP('ins',{id:crypto.randomUUID(),institucion_id:$('#pin').value,zona:$('#pzo').value.trim(),descripcion:$('#pde').value.trim(),
+  encP('ins',{id:crypto.randomUUID(),institucion_id:$('#pin').value,descripcion:$('#pde').value.trim(),
     autor:S.me.id,estado:'pendiente',creado:new Date().toISOString()});
   $('#dp').close();cargar();
 };
@@ -350,7 +349,7 @@ document.addEventListener('click',async e=>{
   else if(a==='rs')guardar({...r,borrado:false},false);
   else if(a==='pat'){
     const p=S.pen.find(x=>x.id===id);PEND=id;
-    abrir({institucion_id:p.institucion_id,tipo:'averia',descripcion:`${p.zona}: ${p.descripcion}`,colaboradores:[],autor:S.me.id});
+    abrir({institucion_id:p.institucion_id,tipo:'averia',descripcion:p.descripcion,colaboradores:[],autor:S.me.id});
   }
   else if(a==='pel'&&confirm('¿Eliminar este pendiente? Un administrador podrá restaurarlo.')){encP('upd',{id,estado:'eliminado'});cargar()}
   else if(a==='pre'){encP('upd',{id,estado:'pendiente'});cargar()}
@@ -406,8 +405,8 @@ const AYUDA=`<h3>Informes</h3><ul>
 <li><b>Buscar:</b> escribe una palabra del trabajo, o filtra por institución, mes y tipo.</li>
 <li><b>Exportar:</b> JSON sirve de copia de seguridad. CSV se abre en Excel.</li></ul>
 <h3>Pendientes</h3><ul>
-<li><b>Registrar pendiente:</b> en la pestaña «Pendientes», elige la institución, escribe la zona exacta y describe la falla. La fecha se pone sola. No se puede editar.</li>
-<li><b>Reporte atendido:</b> abre un informe nuevo con la institución y el texto ya cargados. El pendiente se da por atendido cuando guardas el informe. Si cancelas, sigue pendiente.</li>
+<li><b>Registrar pendiente:</b> en la pestaña «Pendientes», elige la institución y describe la falla, indicando dónde es. La fecha se pone sola. No se puede editar.</li>
+<li><b>Reporte atendido:</b> abre un informe nuevo con la institución y el texto del reporte ya cargados. El pendiente se da por atendido cuando guardas el informe. Si cancelas, sigue pendiente.</li>
 <li><b>Eliminar:</b> solo quien lo reportó. Un administrador puede restaurarlo.</li></ul>
 <h3>Sin cobertura</h3><ul>
 <li>Puedes escribir informes sin señal. Aparecen como «Por enviar» y se envían solos al volver la conexión.</li>
