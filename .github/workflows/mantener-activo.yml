@@ -1,1 +1,14 @@
+name: Mantener activo Supabase
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
 
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta ligera a la tabla instituciones
+        run: |
+          curl -fsS "https://dejhncumxioedyndueyv.supabase.co/rest/v1/instituciones?select=id&limit=1" \
+            -H "apikey: sb_publishable_jEzsSaguJSUHYZ7Qjpz9Lw_g7u6mHBl"
