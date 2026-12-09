@@ -26,6 +26,8 @@ input,select,textarea{border:1px solid var(--ln);border-radius:6px;padding:8px;b
 .c .t{display:flex;gap:10px;flex-wrap:wrap;font-size:14px}
 .c .t b{font-size:16px}
 .c p{margin:6px 0;white-space:pre-wrap}
+.c p.cl{display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
+.mas{padding:0 12px;font-size:18px;line-height:1.1;letter-spacing:2px;margin-bottom:4px}
 .m{font-size:13px;color:#4C5E64}
 .pend{color:var(--av);font-weight:600}
 .vac{padding:30px 10px;text-align:center;color:#4C5E64}
@@ -164,6 +166,16 @@ const inom=id=>S.ins.find(i=>i.id===id)?.nombre||'—';
 const cerrado=f=>S.cer.includes(f.slice(0,7)+'-01');
 const puede=r=>S.me&&(S.me.es_admin||(!cerrado(r.fecha)&&(r.autor===S.me.id||r.colaboradores.includes(S.me.id))));
 const guardaCola=()=>localStorage.setItem('cola',JSON.stringify(S.cola));
+const EXP=new Set();
+function marca(sel){   // añade el botón ··· solo a los textos de más de 8 renglones
+  document.querySelectorAll(sel+' .c p[data-id]').forEach(p=>{
+    const lh=parseFloat(getComputedStyle(p).lineHeight)||23,cl=p.classList.contains('cl');
+    if(cl?p.scrollHeight>p.clientHeight+1:p.clientHeight>lh*8+2){
+      const id=p.dataset.id,ab=EXP.has(id);
+      p.insertAdjacentHTML('afterend',`<button class="mas" data-a="mas" data-id="${id}" aria-label="${ab?'Ver menos':'Ver el texto completo'}">${ab?'Ver menos':'···'}</button>`);
+    }
+  });
+}
 const tipoTxt=t=>t==='averia'?'Avería':'Mantenimiento';
 
 // ---------- Sincronización ----------
@@ -233,7 +245,7 @@ function lista(){
   const rs=S.inf.filter(r=>(fe?r.borrado:!r.borrado)&&(!fi||r.institucion_id===fi)&&(!fm||r.fecha.startsWith(fm))&&(!ft||r.tipo===ft)&&(!q||r.descripcion.toLowerCase().includes(q)));
   $('#lista').innerHTML=rs.map(r=>`<article class="c ${r.tipo}">
     <div class="t"><b>${r.fecha}</b><span>${esc(inom(r.institucion_id))}</span><span>${tipoTxt(r.tipo)}</span>${pend.has(r.id)?'<span class="pend">Por enviar</span>':''}${cerrado(r.fecha)?'<span class="m">Mes cerrado</span>':''}</div>
-    <p>${esc(r.descripcion)}</p>
+    <p class="${EXP.has(r.id)?'':'cl'}" data-id="${r.id}">${esc(r.descripcion)}</p>
     <div class="m">Autor: ${esc(nom(r.autor))}${r.colaboradores.length?'. Con: '+r.colaboradores.map(c=>esc(nom(c))).join(', '):''}</div>
     <div class="a">
       ${r.borrado?(adm?`<button data-a="rs" data-id="${r.id}">Restaurar</button>`:''):`
@@ -241,6 +253,7 @@ function lista(){
         ${puede(r)&&(adm||r.autor===S.me.id)?`<button data-a="el" data-id="${r.id}">Eliminar</button>`:''}`}
       ${adm?`<button data-a="hi" data-id="${r.id}">Historial</button>`:''}
     </div></article>`).join('')||'<p class="vac">No hay informes con estos filtros. Pulsa «Nuevo informe» para añadir uno.</p>';
+  marca('#lista');
 }
 function cfg(){
   if(!S.me?.es_admin)return;
@@ -292,13 +305,14 @@ function pen(){
     .sort((a,b)=>vp?new Date(b.creado)-new Date(a.creado):new Date(a.creado)-new Date(b.creado));
   $('#lpen').innerHTML=rs.map(p=>`<article class="c ${p.estado==='pendiente'?'averia':''}">
     <div class="t"><b>${esc(inom(p.institucion_id))}</b><span>${new Date(p.creado).toLocaleString('es',{dateStyle:'short',timeStyle:'short'})} (${hace(p.creado)})</span>${env.has(p.id)?'<span class="pend">Por enviar</span>':''}${p.estado!=='pendiente'?`<span class="m">${p.estado==='atendido'?'Atendido':'Eliminado'}</span>`:''}</div>
-    <p>${esc(p.descripcion)}</p>
+    <p class="${EXP.has(p.id)?'':'cl'}" data-id="${p.id}">${esc(p.descripcion)}</p>
     <div class="m">Reportó: ${esc(nom(p.autor))}</div>
     <div class="a">
       ${p.estado==='pendiente'?`<button data-a="pat" data-id="${p.id}">Reporte atendido</button>${adm||p.autor===S.me?.id?`<button data-a="pel" data-id="${p.id}">Eliminar</button>`:''}`:''}
       ${p.estado==='eliminado'&&adm?`<button data-a="pre" data-id="${p.id}">Restaurar</button>`:''}
       ${adm?`<button data-a="hi" data-id="${p.id}">Historial</button>`:''}
     </div></article>`).join('')||`<p class="vac">${vp?'La papelera está vacía.':'No hay pendientes. Pulsa «Registrar pendiente» para anotar una falla.'}</p>`;
+  marca('#lpen');
 }
 ['pq','pi','pe'].forEach(i=>$('#'+i).addEventListener('input',pen));
 $('#npen').onclick=()=>{
@@ -347,6 +361,10 @@ document.addEventListener('click',async e=>{
   if(a==='ed')abrir(r);
   else if(a==='el'&&confirm('¿Eliminar este informe? Un administrador podrá restaurarlo.'))guardar({...r,borrado:true},false);
   else if(a==='rs')guardar({...r,borrado:false},false);
+  else if(a==='mas'){
+    const t=b.previousElementSibling;EXP.has(id)?EXP.delete(id):EXP.add(id);t.classList.toggle('cl');
+    b.textContent=EXP.has(id)?'Ver menos':'···';b.setAttribute('aria-label',EXP.has(id)?'Ver menos':'Ver el texto completo');
+  }
   else if(a==='pat'){
     const p=S.pen.find(x=>x.id===id);PEND=id;
     abrir({institucion_id:p.institucion_id,tipo:'averia',descripcion:p.descripcion,colaboradores:[],autor:S.me.id});
@@ -403,6 +421,7 @@ const AYUDA=`<h3>Informes</h3><ul>
 <li><b>Eliminar:</b> solo el autor. Un administrador puede restaurarlo.</li>
 <li><b>Mes cerrado:</b> no se puede editar. Pide a un administrador que lo reabra.</li>
 <li><b>Buscar:</b> escribe una palabra del trabajo, o filtra por institución, mes y tipo.</li>
+<li><b>Textos largos:</b> se recortan a 8 renglones. Toca el botón ··· para verlos completos.</li>
 <li><b>Exportar:</b> JSON sirve de copia de seguridad. CSV se abre en Excel.</li></ul>
 <h3>Pendientes</h3><ul>
 <li><b>Registrar pendiente:</b> en la pestaña «Pendientes», elige la institución y describe la falla, indicando dónde es. La fecha se pone sola. No se puede editar.</li>
